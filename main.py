@@ -196,7 +196,23 @@ def rank_games(games):
     projs = []
     for g, st in zip(eligible, stats):
         proj = project_30d(g, st)
-        probs.append(breakout_prob(features(g, st, proj)))
+        p = breakout_prob(features(g, st, proj))
+        # Young-launch fade guard: a launch <= 4 days old whose steep
+        # 14-day slope is not confirmed by the 7-day slope is usually a
+        # launch spike already fading, not a breakout. Down-weight it
+        # so a steadier game takes the top slot instead. Note the 7-day
+        # slope cannot confirm anything for a 3-4-day-old game -- it is
+        # computed over the same few active days -- so a most-recent-day
+        # decline (last day below the day before) counts as fading too:
+        # p01's #1 pick was exactly such a launch (411, 700, 1106, 982)
+        # whose slope7 == slope, so the slope-only guard never fired.
+        dv = g.get("daily_visits") or []
+        fading = st["slope7"] <= 0.0 or st["slope7"] < 0.5 * st["slope"]
+        if len(dv) >= 2 and dv[-1] < dv[-2]:
+            fading = True
+        if g["days_since_release"] <= 4 and st["slope"] > 0.10 and fading:
+            p *= 0.5
+        probs.append(p)
         # One-day spike games are excluded from the projection ranking:
         # their last-3-days level is a fading spike, not a base rate.
         projs.append(-1e18 if st["spike"] > 5.0 else proj)

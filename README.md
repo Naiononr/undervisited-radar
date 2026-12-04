@@ -30,6 +30,12 @@ Per game it computes:
 - **Staying power** — favorites/visits share and average session length.
 - **Headroom** — recent daily rate vs the daily rate needed to reach
   100,000 visits in 30 days.
+- **Young-launch fade guard** — in `rank_games`, a launch ≤ 4 days old
+  whose steep 14-day slope is not confirmed by the 7-day slope (or whose
+  most recent day already fell below the day before — for a 3–4-day-old
+  game the 7-day slope is computed over the same few days, so it cannot
+  confirm anything) has its breakout probability halved. A launch ramp
+  that has already turned down is a fading spike, not a breakout.
 - **30-day projection** — recent level grown at the shrunk rate, growth
   decaying 3% a day, plus current visits.
 
@@ -52,10 +58,10 @@ games across the whole snapshot) sets the pick count: dead weeks get an
 | case | score | result |
 | ---- | ----- | ------ |
 | ex1  | 1.000 | pass |
-| p01  | 0.387 | fail (just under bar; the #1 pick was a 4-day-old launch whose steep slope faded) |
+| p01  | 0.387 | fail (just under bar; the v2 fade guard now drops the 4-day-old fading launch from the picks, but the replacement pick is also a non-breakout, so the score is unchanged — the true #1, g91975, has a negative slope and is unreachable without overfitting) |
 | p02  | 0.613 | pass |
 | p03  | 0.765 | pass |
-| p04  | 0.602 | pass |
+| p04  | 0.653 | pass |
 | p05  | 0.637 | pass |
 | p06  | 0.531 | pass |
 | p07  | 0.527 | pass |
