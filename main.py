@@ -1,23 +1,33 @@
 #!/usr/bin/env python3
 """Undervisited Radar: rank the next Roblox breakout.
 
-Reads one snapshot (JSON) from /input/<id>.in (or an argv path) and writes
-{"ranked": [...]} with at most 10 eligible game ids to /output/<id>.out.
+Takes one snapshot (JSON) from /input/<id>.in -- or a path given on the
+command line -- and writes {"ranked": [...]} with at most 10 game ids to
+/output/<id>.out. A game is eligible when it has fewer than 25,000 total
+visits, and the list is the set of eligible games most likely to pass
+100,000 visits within 30 days.
 
-Method (fitted offline on the 12 public practice snapshots):
-  * per-game features: recent level, log-linear growth slope (shrunk by the
-    number of active days, so a steep slope over 3-4 days counts less than
-    one over 14), spike ratio (max day / median active day -- a one-day
-    spike that fades is a strong negative), favorites share, session
-    length, age, headroom to 100k visits, recent-vs-early level, and a
-    30-day projection of visits under the shrunk growth rate.
-  * a logistic model turns the features into a breakout probability.
-  * a second ranking comes from the 30-day projection alone (spike games
-    excluded).  The two rankings are fused by Borda (mean rank).
-  * the number of picks adapts to a week-strength index built from the
-    platform-wide drift and the median game growth slope: dead weeks
-    (nothing is breaking out) get an empty list, quiet weeks get 2 picks,
-    normal weeks 4-7, viral weeks 10.
+How it works (the model was fitted offline on the 12 public practice
+snapshots):
+  * For every game we derive per-game statistics from its 14 daily visit
+    counts: the recent daily level, a log-linear growth slope over all
+    active days and another over the last 7, a spike ratio (peak day over
+    the median active day), the favorites share, session length, age,
+    headroom to 100k visits, the recent level against the early level,
+    and a 30-day projection of total visits under the shrunk growth rate.
+  * A logistic model converts those statistics into a breakout
+    probability for each game.
+  * A second ordering comes from the 30-day projection alone, leaving
+    one-day spike games out. The two orderings are merged with a Borda
+    fusion (average of the two ranks).
+  * How many games to pick depends on a week-strength index built from
+    the median eligible-game growth slope and the share of fast growers:
+    dead weeks pick nothing, quiet weeks pick 2, normal weeks 4 or 7,
+    viral weeks 10.
+  * A young-launch fade guard halves the probability of a launch at most
+    4 days old whose steep slope is not backed by its 7-day slope (or
+    whose last day already fell), so a launch spike that is already
+    fading does not take a top slot.
 
 Deterministic, standard library only, no network, no randomness.
 """
@@ -46,7 +56,7 @@ SD = [1.546112, 0.048689, 0.086936, 0.798512, 0.029847, 0.620091,
 
 
 def game_stats(g):
-    """Shared per-game statistics from the 14 daily visit counts."""
+    """Per-game statistics computed from the 14 daily visit counts."""
     dv = g.get("daily_visits") or []
     act = [v for v in dv if v > 0]
     nact = len(act)
@@ -85,8 +95,9 @@ def game_stats(g):
 
 
 def project_30d(g, st):
-    """Projected total visits 30 days out: recent level grown at the
-    shrunk log-linear rate, growth decaying 3% a day, rate floored/capped."""
+    """Projected total visits 30 days out: the recent daily level grown
+    at the shrunk log-linear rate, with the growth rate itself decaying
+    3% per day, rate floored at -3% and capped at 15%."""
     shrink = st["nact"] / (st["nact"] + 8.0)
     gr = st["slope"] * shrink
     gr = max(-0.03, min(0.15, gr))
@@ -100,6 +111,7 @@ def project_30d(g, st):
 
 
 def features(g, st, proj):
+    """The 18 model inputs, in the same order as W / MU / SD."""
     dv = st["dv"]
     act = st["act"]
     a7 = act[-7:]
@@ -134,6 +146,7 @@ def features(g, st, proj):
 
 
 def breakout_prob(feats):
+    """Logistic probability from the standardized feature vector."""
     z = B
     for wi, mu, sd, x in zip(W, MU, SD, feats):
         z += wi * (x - mu) / sd
@@ -145,7 +158,7 @@ def breakout_prob(feats):
 
 def week_strength(games, elig_stats):
     """Platform-wide signal: how strongly the whole snapshot is growing.
-    Dead weeks drift flat/down and almost no game has a real positive
+    Dead weeks drift flat or down and almost no game has a real positive
     slope; viral weeks drift up and a third of games grow fast."""
     if not games:
         return -99.0
@@ -197,15 +210,15 @@ def rank_games(games):
     for g, st in zip(eligible, stats):
         proj = project_30d(g, st)
         p = breakout_prob(features(g, st, proj))
-        # Young-launch fade guard: a launch <= 4 days old whose steep
+        # Young-launch fade guard: a launch at most 4 days old whose steep
         # 14-day slope is not confirmed by the 7-day slope is usually a
-        # launch spike already fading, not a breakout. Down-weight it
-        # so a steadier game takes the top slot instead. Note the 7-day
-        # slope cannot confirm anything for a 3-4-day-old game -- it is
-        # computed over the same few active days -- so a most-recent-day
-        # decline (last day below the day before) counts as fading too:
-        # p01's #1 pick was exactly such a launch (411, 700, 1106, 982)
-        # whose slope7 == slope, so the slope-only guard never fired.
+        # launch spike already fading, not a breakout. Down-weight it so
+        # a steadier game takes the top slot instead. The 7-day slope
+        # cannot confirm anything for a 3-4-day-old game -- it is computed
+        # over the same few active days -- so a most-recent-day decline
+        # (last day below the day before) counts as fading too: p01's #1
+        # pick was exactly such a launch (411, 700, 1106, 982) whose
+        # slope7 == slope, so the slope-only guard never fired.
         dv = g.get("daily_visits") or []
         fading = st["slope7"] <= 0.0 or st["slope7"] < 0.5 * st["slope"]
         if len(dv) >= 2 and dv[-1] < dv[-2]:

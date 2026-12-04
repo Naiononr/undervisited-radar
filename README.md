@@ -55,10 +55,13 @@ games across the whole snapshot) sets the pick count: dead weeks get an
 
 ## Local results (official checker, bar 0.4)
 
+v3 is a full rewrite of `main.py` in a recorded session; its outputs are
+byte-identical to v2, so the scores below are unchanged from v2.
+
 | case | score | result |
 | ---- | ----- | ------ |
 | ex1  | 1.000 | pass |
-| p01  | 0.387 | fail (just under bar; the v2 fade guard now drops the 4-day-old fading launch from the picks, but the replacement pick is also a non-breakout, so the score is unchanged — the true #1, g91975, has a negative slope and is unreachable without overfitting) |
+| p01  | 0.387 | fail (just under bar; the fade guard drops the 4-day-old fading launch from the picks, but the replacement pick is also a non-breakout, so the score is unchanged — the true #1, g91975, has a negative slope and is unreachable without overfitting) |
 | p02  | 0.613 | pass |
 | p03  | 0.765 | pass |
 | p04  | 0.653 | pass |
